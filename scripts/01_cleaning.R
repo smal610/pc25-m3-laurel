@@ -184,9 +184,24 @@ dengue_monthly <- dengue |>
 
 nrow(dengue_monthly)
 
+cleaning_log <- cleaning_log |>
+  bind_rows(tibble(
+    step = c("Recode Kosovo WHO region from 'Global' to 'Unassigned'",
+             "Aggregate weekly dengue counts to monthly average weekly cases",
+             "Build D4 validation set (2020-2023, complete cases)",
+             "Flag outliers with the IQR rule and keep them"),
+    rows_before = c(nrow(analysis), nrow(dengue), NA_integer_, nrow(model_data)),
+    rows_after  = c(nrow(analysis), nrow(dengue_monthly), nrow(validation_data), nrow(model_data)),
+    reason = c("WHO assigns Kosovo no region; 'Global' would mislead",
+               "Months have 4 or 5 weeks, so averaging avoids artificial jumps; dates rebuilt from week number",
+               "Same steps as D1 on the later period, to test whether models still hold after 2020",
+               "Extreme values are real (very high mortality, low coverage), not errors")
+  ))
+
 write_csv(model_data,      here("data", "processed", "analysis_data.csv"))
 write_csv(validation_data, here("data", "processed", "validation_data.csv"))
 write_csv(dengue_monthly,  here("data", "processed", "dengue_monthly.csv"))
 write_csv(cleaning_log,    here("data", "processed", "cleaning_log.csv"))
 saveRDS(model_data,      here("data", "processed", "analysis_data.rds"))
 saveRDS(validation_data, here("data", "processed", "validation_data.rds"))
+

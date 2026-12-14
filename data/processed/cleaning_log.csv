@@ -4,3 +4,7 @@ Reshape World Bank GDP file from wide to long (2010-2024),266,3990,One row per c
 Join WHO indicators and keep 2010-2019,13295,2000,Four WHO files merged by ISO3 code and year; period 2010-2019 is the training window
 Join World Bank indicators and income group,2000,2000,Left join keeps all WHO rows; 4 territories have no income group
 Drop rows missing any modelling variable (complete cases),2000,1244,"Doctors is missing in 34% of rows, mostly outside Europe; imputing would invent data"
+Recode Kosovo WHO region from 'Global' to 'Unassigned',2000,2000,WHO assigns Kosovo no region; 'Global' would mislead
+Aggregate weekly dengue counts to monthly average weekly cases,300,69,"Months have 4 or 5 weeks, so averaging avoids artificial jumps; dates rebuilt from week number"
+"Build D4 validation set (2020-2023, complete cases)",NA,492,"Same steps as D1 on the later period, to test whether models still hold after 2020"
+Flag outliers with the IQR rule and keep them,1244,1244,"Extreme values are real (very high mortality, low coverage), not errors"
