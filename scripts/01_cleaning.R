@@ -28,3 +28,37 @@ glimpse(wb_country_meta)
 
 dengue <- read_csv(here("data", "raw", "dengue_imputed.csv")) |> clean_names()
 glimpse(dengue)
+
+names(who_u5mr)
+
+u5mr <- who_u5mr |>
+  filter(dim1 == "Both sexes") |>
+  select(iso3 = spatial_dim_value_code, country = location,
+         who_region = parent_location, year = period,
+         u5mr = fact_value_numeric)
+
+life_exp <- who_life_exp |>
+  filter(indicator_code == "WHOSIS_000001", dim1 == "Both sexes") |>
+  select(iso3 = spatial_dim_value_code, year = period,
+         life_exp = fact_value_numeric)
+
+dtp3 <- who_dtp3 |>
+  select(iso3 = spatial_dim_value_code, year = period,
+         dtp3 = fact_value_numeric)
+
+doctors <- who_doctors |>
+  select(iso3 = spatial_dim_value_code, year = period,
+         doctors = fact_value_numeric)
+
+get_dupes(doctors, iso3, year)
+
+
+d1 <- u5mr |>
+  left_join(life_exp, by = c("iso3", "year")) |>
+  left_join(dtp3,     by = c("iso3", "year")) |>
+  left_join(doctors,  by = c("iso3", "year")) |>
+  filter(year >= 2010, year <= 2019)
+
+nrow(d1)
+colSums(is.na(d1))
+
