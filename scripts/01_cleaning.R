@@ -50,6 +50,9 @@ doctors <- who_doctors |>
   select(iso3 = spatial_dim_value_code, year = period,
          doctors = fact_value_numeric)
 
+get_dupes(u5mr, iso3, year)
+get_dupes(life_exp, iso3, year)
+get_dupes(dtp3, iso3, year)
 get_dupes(doctors, iso3, year)
 
 
@@ -62,3 +65,33 @@ d1 <- u5mr |>
 nrow(d1)
 colSums(is.na(d1))
 
+gdp <- wb_gdp |>
+  select(iso3 = country_code, x2010:x2024) |>
+  pivot_longer(-iso3, names_to = "year", values_to = "gdp_pc") |>
+  mutate(year = as.integer(str_remove(year, "x")))
+
+health_exp <- wb_health_exp |>
+  select(iso3 = country_code, x2010:x2024) |>
+  pivot_longer(-iso3, names_to = "year", values_to = "health_exp") |>
+  mutate(year = as.integer(str_remove(year, "x")))
+
+sanitation <- wb_sanitation |>
+  select(iso3 = country_code, x2010:x2024) |>
+  pivot_longer(-iso3, names_to = "year", values_to = "sanitation") |>
+  mutate(year = as.integer(str_remove(year, "x")))
+
+meta <- wb_country_meta |>
+  select(iso3 = country_code, wb_region = region, income_group)
+
+analysis <- d1 |>
+  left_join(gdp,        by = c("iso3", "year")) |>
+  left_join(health_exp, by = c("iso3", "year")) |>
+  left_join(sanitation, by = c("iso3", "year")) |>
+  left_join(meta,       by = "iso3")
+
+nrow(analysis)
+colSums(is.na(analysis))
+
+analysis |>
+  drop_na(u5mr, life_exp, dtp3, doctors, gdp_pc, health_exp, sanitation) |>
+  nrow()
