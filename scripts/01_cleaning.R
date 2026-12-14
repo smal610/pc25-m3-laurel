@@ -95,3 +95,32 @@ colSums(is.na(analysis))
 analysis |>
   drop_na(u5mr, life_exp, dtp3, doctors, gdp_pc, health_exp, sanitation) |>
   nrow()
+
+analysis |> filter(is.na(income_group)) |> distinct(iso3, country)
+analysis |> filter(who_region == "Global") |> distinct(iso3, country)
+
+analysis <- analysis |>
+  mutate(who_region = if_else(who_region == "Global", "Unassigned", who_region))
+
+analysis |>
+  mutate(complete = if_all(c(u5mr, life_exp, dtp3, doctors, gdp_pc,
+                             health_exp, sanitation), ~ !is.na(.x))) |>
+  group_by(who_region) |>
+  summarise(rows = n(), complete = sum(complete),
+            pct_complete = round(100 * complete / rows, 1))
+
+analysis <- analysis |>
+  mutate(
+    high_mortality = factor(if_else(u5mr > 25, "Yes", "No"), levels = c("No", "Yes")),
+    log_gdp = log(gdp_pc),
+    who_region = factor(who_region),
+    income_group = factor(income_group,
+                          levels = c("Low income", "Lower middle income",
+                                     "Upper middle income", "High income"))
+  )
+
+model_data <- analysis |>
+  drop_na(u5mr, life_exp, dtp3, doctors, gdp_pc, health_exp, sanitation, income_group)
+
+nrow(model_data)
+table(model_data$high_mortality)
