@@ -1,0 +1,6 @@
+step,rows_before,rows_after,reason
+Keep 'Both sexes' rows of under-five mortality,39345,13295,"Each country-year appears for Female, Male and Both sexes; only Both sexes is needed"
+Reshape World Bank GDP file from wide to long (2010-2024),266,3990,One row per country and year is needed to join with WHO data
+Join WHO indicators and keep 2010-2019,13295,2000,Four WHO files merged by ISO3 code and year; period 2010-2019 is the training window
+Join World Bank indicators and income group,2000,2000,Left join keeps all WHO rows; 4 territories have no income group
+Drop rows missing any modelling variable (complete cases),2000,1244,"Doctors is missing in 34% of rows, mostly outside Europe; imputing would invent data"
