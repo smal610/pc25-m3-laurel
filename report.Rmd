@@ -1,0 +1,39 @@
+---
+title: "Industry Analytics & Predictive Dashboard: Child Survival, Health Systems and Dengue"
+author: "Sarina Mae A. Laurel"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: hide
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 8, fig.height = 5)
+library(tidyverse)   # dplyr, ggplot2, tidyr, readr, lubridate
+library(janitor)     # clean_names()
+library(knitr)       # kable()
+library(here)        # file paths
+library(car)         # leveneTest(), vif(), Anova()
+library(lmtest)      # bptest()
+library(effectsize)  # cohens_d(), eta_squared()
+library(emmeans)     # adjusted means for ANCOVA
+library(caret)       # confusionMatrix()
+library(pROC)        # ROC curve and AUC
+library(forecast)    # ets(), auto.arima(), accuracy()
+set.seed(2027)
+```
+
+# Executive Summary
+
+# Introduction
+
+# Data
+
+```{r load-data, eval=FALSE}
+# Will load the processed files created by scripts/01_cleaning.R
+```
