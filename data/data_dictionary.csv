@@ -1,0 +1,20 @@
+dataset,variable,type,unit,description,source
+"analysis_data (D1 + D2, 2010-2019)",iso3,character,ISO 3166-1 alpha-3 code,Country code; the join key between WHO and World Bank data,WHO GHO (SpatialDimValueCode); World Bank (Country Code)
+"analysis_data (D1 + D2, 2010-2019)",country,character,text,Country name as written by WHO,WHO GHO (Location)
+"analysis_data (D1 + D2, 2010-2019)",who_region,factor,category,"WHO region: Africa, Americas, Eastern Mediterranean, Europe, South-East Asia, Western Pacific; Kosovo recoded from 'Global' to 'Unassigned' (no complete rows)",WHO GHO (ParentLocation)
+"analysis_data (D1 + D2, 2010-2019)",year,integer,calendar year,"Year of observation, 2010 to 2019",WHO GHO (Period)
+"analysis_data (D1 + D2, 2010-2019)",u5mr,numeric,"deaths per 1,000 live births","Under-five mortality rate, both sexes (SDG 3.2.1); modelled estimate",WHO GHO indicator MDG_0000000007
+"analysis_data (D1 + D2, 2010-2019)",life_exp,numeric,years,"Life expectancy at birth, both sexes",WHO GHO indicator WHOSIS_000001
+"analysis_data (D1 + D2, 2010-2019)",dtp3,numeric,% of 1-year-olds,DTP3 immunization coverage among 1-year-olds,WHO GHO indicator WHS4_100
+"analysis_data (D1 + D2, 2010-2019)",doctors,numeric,"doctors per 10,000 population",Medical doctor density,WHO GHO indicator HWF_0001
+"analysis_data (D1 + D2, 2010-2019)",gdp_pc,numeric,current US$,GDP per capita,World Bank NY.GDP.PCAP.CD
+"analysis_data (D1 + D2, 2010-2019)",health_exp,numeric,% of GDP,Current health expenditure as a share of GDP,World Bank SH.XPD.CHEX.GD.ZS
+"analysis_data (D1 + D2, 2010-2019)",sanitation,numeric,% of population,People using at least basic sanitation services,World Bank SH.STA.BASS.ZS
+"analysis_data (D1 + D2, 2010-2019)",wb_region,character,category,World Bank region of the country,World Bank country metadata (Region)
+"analysis_data (D1 + D2, 2010-2019)",income_group,ordered factor,category,"World Bank income group: Low income, Lower middle income, Upper middle income, High income. One current classification per country, not per year",World Bank country metadata (IncomeGroup)
+"analysis_data (D1 + D2, 2010-2019)",high_mortality,factor,Yes / No,"Derived variable and binary outcome for Part F: Yes if u5mr is above 25 per 1,000 (SDG 3.2 target), otherwise No",Derived from u5mr
+"analysis_data (D1 + D2, 2010-2019)",log_gdp,numeric,natural log of US$,"Natural logarithm of gdp_pc, used to reduce right skew",Derived from gdp_pc
+"validation_data (D4, 2020-2023)",all 15 variables,same as analysis_data,same as analysis_data,"Same variables and definitions as analysis_data, for 2020 to 2023 (492 complete rows), used to test whether the 2010-2019 models still hold",Same WHO and World Bank files as D1 and D2
+dengue_monthly (D3),month,date,first day of the month,"Month of observation. Rebuilt from the week number, counting 2017-01-01 as week 1, so month boundaries are approximate",Derived from Mendeley dengue file (Year and week index columns)
+dengue_monthly (D3),avg_weekly_cases,numeric,cases per week,"Average number of weekly reported Philippine dengue cases in the month (imputed weekly series, then averaged)",Philippine Department of Health data via Mendeley Data (Imputed_Dengue_Statistics.csv; Cases column)
+dengue_monthly (D3),weeks,integer,number of weeks,Number of weekly observations that fall in the month (4 or 5; first and last months may be partial),Derived

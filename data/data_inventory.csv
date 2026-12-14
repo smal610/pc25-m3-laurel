@@ -1,0 +1,11 @@
+id,name,publisher,url,date_accessed,rows,cols,unit_of_observation,join_key,role,license
+D1a,who_u5mr.csv (Under-five mortality rate per 1000 live births SDG 3.2.1),WHO Global Health Observatory,FILL_IN,FILL_IN,39345,34,country-year-sex,ISO3 code + year,D1 primary,FILL_IN
+D1b,who_life_exp.csv (Life expectancy; contains at-birth and age-60 indicators),WHO Global Health Observatory,FILL_IN,FILL_IN,26640,34,country-year-sex-indicator,ISO3 code + year,D1 primary,FILL_IN
+D1c,who_dtp3.csv (DTP3 immunization coverage among 1-year-olds %),WHO Global Health Observatory,FILL_IN,FILL_IN,5051,34,country-year,ISO3 code + year,D1 primary,FILL_IN
+D1d,who_doctors.csv (Medical doctors per 10 000 population),WHO Global Health Observatory,FILL_IN,FILL_IN,3682,34,country-year,ISO3 code + year,D1 primary,FILL_IN
+D2a,wb_gdp.csv (GDP per capita current US$ NY.GDP.PCAP.CD),World Bank Open Data,FILL_IN,2026-12-13,266,71,country (wide: one column per year),Country Code (ISO3) + year,D2 supplementary,FILL_IN
+D2b,wb_health_exp.csv (Current health expenditure % of GDP SH.XPD.CHEX.GD.ZS),World Bank Open Data,FILL_IN,2026-12-13,266,71,country (wide: one column per year),Country Code (ISO3) + year,D2 supplementary,FILL_IN
+D2c,wb_sanitation.csv (People using at least basic sanitation services % SH.STA.BASS.ZS),World Bank Open Data,FILL_IN,2026-12-13,266,71,country (wide: one column per year),Country Code (ISO3) + year,D2 supplementary,FILL_IN
+D2d,"wb_country_meta.csv (Country metadata: income group and region; taken from the GDP per capita download, identical in all three downloads)",World Bank Open Data,FILL_IN,2026-12-13,265,6,country,Country Code (ISO3),D2 supplementary,FILL_IN
+D3,"dengue_imputed.csv (Philippine weekly dengue cases 2017-2022, imputed series; 69 months after aggregation)",Mendeley Data (Philippine Department of Health data),https://data.mendeley.com/datasets/rbr7mjgpy5/3,FILL_IN,300,3,week (aggregated to month in cleaning),month (time index),D3 time series,CC BY 4.0
+D4,validation_data: WHO and World Bank indicators 2020-2023 (same files as D1 and D2; different period; complete cases),WHO Global Health Observatory and World Bank Open Data,same URLs as D1 and D2,same as D1 and D2,492,15,country-year,ISO3 code + year,D4 validation,same as D1 and D2

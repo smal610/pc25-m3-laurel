@@ -42,12 +42,20 @@ dengue_monthly  <- read_csv(here("data", "processed", "dengue_monthly.csv"))
 cleaning_log    <- read_csv(here("data", "processed", "cleaning_log.csv"))
 ```
 
+```{r data-inventory}
+read_csv(here("data", "data_inventory.csv")) |> kable(caption = "Data inventory")
+```
+
+```{r data-dictionary}
+read_csv(here("data", "data_dictionary.csv")) |> kable(caption = "Data dictionary")
+```
+
 # Part A. Data Cleaning
 ```{r cleaning-log}
 kable(cleaning_log, caption = "Cleaning log: each step, rows before and after, and why")
 ```
 
-Write a short paragraph here: what you found in the raw files (the duplicate sexes, the wide World Bank layout, the missing values), your decision for each, and why you kept the outliers.
+- The raw WHO under-five mortality file had 39,345 rows because every country-year was reported three times (female, male and both sexes). I kept only the "Both sexes" rows (13,295), and for life expectancy I kept only the "at birth" indicator. The World Bank files came in a wide layout with one column per year, so I reshaped each to one row per country and year for 2010 to 2024. After joining the four WHO indicators and three World Bank indicators on ISO3 country code and year and keeping 2010 to 2019, 2,000 country-year rows remained. Missing values were present in life expectancy (160), DTP3 (51), doctors per 10,000 (684, or 34%), GDP per capita (73), health expenditure (99) and sanitation (87). Because doctors was missing mostly outside Europe, imputing it would have invented data where data is scarcest, so I used complete cases for modelling, which left 1,244 rows from 179 countries, and kept the full table for descriptive checks. No duplicate country-year rows were found in any file. I kept the outliers flagged by the IQR rule (for example 99 values of under-five mortality) because they are real values for high-burden countries, not errors. Kosovo had no WHO region, so I recoded it to "Unassigned"; it and four territories with no World Bank income group (Cook Islands, Niue, Anguilla, Montserrat) drop out of the modelling data because they lack other variables. The weekly dengue series had no missing values, but its dates had to be rebuilt from the week number and averaged to monthly values (69 months).
 
 # Part B. Exploratory Data Analysis
 
@@ -141,9 +149,87 @@ hist(analysis_data$life_exp, main = "Life expectancy at birth, 2010-2019",
 
 ## Key insights
 
-(Write 3 to 5 insights here, each with a number from your tables or charts.)
+- **Averages hide a high-burden tail.** Under-five mortality has a mean of 25.0 but a median of only 13.9, with a maximum of 157.9 per 1,000. About 31% of country-years (383 of 1,244) are above the SDG 3.2 target of 25, so a planner looking at the average alone would underestimate how many countries are struggling.
+- **Burden is concentrated by region and income.** In Africa, 86.6% of country-years are above the target (mean 67.2 deaths per 1,000), compared with 7.1% in Europe and 8.4% in the Americas. By income group, 97.4% of low-income country-years are above the target against 0.4% of high-income ones. Africa's mean life expectancy (63.8 years) is 13.7 years below Europe's (77.5).
+- **The Philippines has barely moved.** Its under-five mortality stayed above 25 in all ten years, from 29.5 in 2010 to 28.0 in 2019, and has been flat since 2016 (27.8). Over the same period Cambodia fell from 43.5 to 22.8, Indonesia from 32.6 to 21.8 and Vietnam from 23.1 to 20.0. Only the Philippines, Laos and Myanmar of the ten ASEAN countries were still above 25 in 2019.
+- **Sanitation, doctors and income track outcomes most closely; health spending least.** Sanitation has a correlation of -0.88 with under-five mortality and 0.84 with life expectancy, and log GDP per capita has 0.85 with life expectancy. Health expenditure as a share of GDP is the weakest (r = -0.33 with mortality), which suggests the share of GDP spent matters less than what the country can afford and deliver. Several predictors are also correlated with each other (for example doctors and sanitation, r = 0.66), which will matter for multicollinearity in Part E.
+- **The evidence is stronger for some regions than others.** Only 43% of Americas country-years and 49% of African ones have complete data, against 91% in Europe, so the models lean toward European countries and the results should be generalised with care.
 
 # Part C. Hypothesis Testing
+
+```{r c-setup}
+d2019 <- analysis_data |> filter(year == 2019)
+nrow(d2019)
+table(d2019$high_mortality)
+d2019 |> count(income_group)
+```
+
+## Test 1: two groups (Welch t-test, DTP3 by high mortality)
+
+```{r c-test1}
+d2019 |> group_by(high_mortality) |>
+  summarise(n = n(), mean = mean(dtp3), sd = sd(dtp3),
+            p_shapiro = shapiro.test(dtp3)$p.value)
+
+ggplot(d2019, aes(sample = dtp3)) + stat_qq() + stat_qq_line() +
+  facet_wrap(~ high_mortality)
+
+t.test(dtp3 ~ high_mortality, data = d2019)       # Welch is the default
+cohens_d(dtp3 ~ high_mortality, data = d2019)
+wilcox.test(dtp3 ~ high_mortality, data = d2019)  # fallback if normality fails
+```
+
+- **Step 1, Hypotheses:** H0: mean DTP3 coverage is equal in high-mortality and other countries (mu_high = mu_other); H1: the means differ (two-sided); alpha = 0.05.
+
+- **Step 2, Test and why:** Welch's t-test, because two independent groups of countries are compared on a numeric outcome, and the groups differ in size (37 and 93) and spread. A Wilcoxon rank-sum test is the check.
+
+- **Step 3, Assumptions:** Each country appears once (2019 only), so observations are independent. Shapiro-Wilk rejects normality in both groups (p = .001 and p < .001) because coverage is capped near 99%, but with 37 and 93 countries the t-test is fairly robust, and Welch handles the unequal variances (SD 13.5 against 7.3). The Wilcoxon test does not need normality.
+
+- **Step 4, Result:** Mean DTP3 coverage was 82.0% (SD 13.5) in high-mortality countries and 92.7% (SD 7.3) in the others, t(44.7) = -4.57, p < .001, Cohen's d = -1.13 (large). The Wilcoxon test agreed (p < .001, rank-biserial correlation about 0.58 in size).
+
+- **Step 5, Decision and conclusion:** Reject H0. Countries above the mortality target had immunization coverage about 11 percentage points lower in 2019. This is an association, not proof of cause, but coverage is a useful marker for identifying countries that need child health support.
+
+## Test 2: three or more groups (ANOVA, life expectancy by income group)
+
+```{r c-test2}
+aov_fit <- aov(life_exp ~ income_group, data = d2019)
+summary(aov_fit)
+
+leveneTest(life_exp ~ income_group, data = d2019)
+shapiro.test(residuals(aov_fit))
+TukeyHSD(aov_fit)
+eta_squared(aov_fit)
+kruskal.test(life_exp ~ income_group, data = d2019)   # robustness check
+```
+
+- **Step 1, Hypotheses:** H0: mean life expectancy is equal across the four income groups; H1: at least one group mean differs; alpha = 0.05.
+
+- **Step 2, Test and why:** One-way ANOVA, because four independent groups are compared on a numeric outcome. Tukey's test identifies which pairs differ, and Kruskal-Wallis is the check.
+
+- **Step 3, Assumptions:** Each country appears once. Levene's test supports equal variances (p = .109). Shapiro-Wilk on the residuals shows a mild departure from normality (p = .021), but the groups are reasonably large (12, 29, 40 and 49), so ANOVA is robust, and Kruskal-Wallis gave the same conclusion. Low income has only 12 countries, so its estimate is less precise.
+
+- **Step 4, Result:** Mean life expectancy was 63.6 years (low income), 69.6 (lower middle), 74.1 (upper middle) and 80.1 (high income), F(3, 126) = 84.8, p < .001, eta squared = 0.67 (large). All six pairwise comparisons were significant (Tukey p < .001).
+
+- **Step 5, Decision and conclusion:** Reject H0. Life expectancy rises steadily with income group, with a gap of about 16.5 years between low- and high-income countries, and income group alone accounts for about two-thirds of the variation between countries in 2019. This is an association, and income stands in for many other differences, such as health services and living conditions.
+
+## Test 3: two variables (correlation, sanitation and under-five mortality)
+
+```{r c-test3}
+ggplot(d2019, aes(sanitation, u5mr)) + geom_point() + geom_smooth(se = FALSE)
+
+cor.test(~ sanitation + u5mr, data = d2019, method = "spearman", exact = FALSE)
+cor.test(~ sanitation + u5mr, data = d2019, method = "pearson")
+```
+
+- **Step 1, Hypotheses:** H0: there is no monotonic association between basic sanitation coverage and under-five mortality (rho = 0); H1: rho is not 0; alpha = 0.05.
+
+- **Step 2, Test and why:** Spearman's rank correlation, because under-five mortality is strongly right-skewed (mean 25.0, median 13.9) and the scatterplot is not a straight line. Pearson's correlation is shown as a comparison.
+
+- **Step 3, Assumptions:** The 130 country pairs are independent and both variables are numeric. Spearman needs only a monotonic relationship, which the scatterplot shows, and no normality.
+
+- **Step 4, Result:** Spearman rho = -0.82, p < .001 (n = 130); Pearson r = -0.87.
+
+- **Step 5, Decision and conclusion:** Reject H0. Countries where more people use basic sanitation have markedly lower under-five mortality, a strong negative association. This does not show that sanitation alone causes the difference, because sanitation, income and health services improve together.
 
 # Part D. Linear Regression
 
