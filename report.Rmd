@@ -636,6 +636,27 @@ key_results <- list(
   best_name = best_name, best_rmse = best_rmse,
   fc_peak = fc_peak, fc_peak_month = fc_peak_month)
 saveRDS(key_results, here("data", "processed", "key_results.rds"))
+
+fc_df <- as.data.frame(final_fc)
+fc_plot_df <- tibble(
+  month = seq(as.Date("2022-10-01"), by = "month", length.out = 12),
+  forecast = as.numeric(final_fc$mean),
+  lo80 = fc_df[["Lo 80"]], hi80 = fc_df[["Hi 80"]],
+  lo95 = fc_df[["Lo 95"]], hi95 = fc_df[["Hi 95"]])
+
+dash_results <- list(
+  model_compare = model_compare,
+  m_final_coef  = as.data.frame(summary(m_final)$coefficients) |> rownames_to_column("term"),
+  final_name    = final_name,
+  or_tab        = as.data.frame(or_tab) |> rownames_to_column("term"),
+  cm_table      = as.data.frame.matrix(cm$table),
+  thr_tab       = thr_tab,
+  roc_df        = tibble(specificity = roc_obj$specificities, sensitivity = roc_obj$sensitivities),
+  comp          = comp,
+  acc_tab       = as.data.frame(acc_tab) |> rownames_to_column("model"),
+  fc_plot_df    = fc_plot_df,
+  best_name     = best_name)
+saveRDS(dash_results, here("data", "processed", "dashboard_results.rds"))
 ```
 
 

@@ -1,0 +1,222 @@
+---
+title: "Child Survival, Health Systems and Dengue: Executive Dashboard"
+author: "Sarina Mae A. Laurel"
+output:
+  flexdashboard::flex_dashboard:
+    theme: flatly
+    orientation: columns
+    vertical_layout: fill
+    source_code: embed
+---
+
+```{r setup, include=FALSE}
+library(flexdashboard)
+library(tidyverse)
+library(plotly)
+library(DT)
+library(knitr)
+library(here)
+
+analysis_data  <- readRDS(here("data", "processed", "analysis_data.rds"))
+analysis_full  <- readRDS(here("data", "processed", "analysis_full.rds"))
+dengue_monthly <- read_csv(here("data", "processed", "dengue_monthly.csv"), show_col_types = FALSE)
+res <- readRDS(here("data", "processed", "key_results.rds"))
+dr  <- readRDS(here("data", "processed", "dashboard_results.rds"))
+
+src   <- "Source: WHO Global Health Observatory; World Bank Open Data"
+asean <- c("BRN", "KHM", "IDN", "LAO", "MYS", "MMR", "PHL", "SGP", "THA", "VNM")
+```
+
+Overview
+=====================================
+
+Column {data-width=320}
+-------------------------------------
+
+### Philippines under-five mortality, 2019
+
+```{r}
+ph <- analysis_full |> filter(iso3 == "PHL", year == 2019) |> pull(u5mr)
+valueBox(round(ph, 1),
+         caption = "Philippines under-five mortality, 2019 (deaths per 1,000; SDG target is 25)",
+         icon = "fa-child", color = "danger")
+```
+
+### Country-years above the SDG 3.2 target
+
+```{r}
+pct <- 100 * mean(analysis_data$high_mortality == "Yes")
+valueBox(paste0(round(pct), "%"),
+         caption = "of country-years in 2010-2019 had more than 25 deaths per 1,000",
+         icon = "fa-globe", color = "warning")
+```
+
+### Screening model accuracy on unseen countries
+
+```{r}
+valueBox(round(res$auc, 2),
+         caption = "Area under the ROC curve for flagging high-mortality countries (1 = perfect)",
+         icon = "fa-chart-line", color = "success")
+```
+
+Column {data-width=680}
+-------------------------------------
+
+### The problem, the data and the decision
+
+**The decision.** A child health planner needs to know which factors are linked to child survival, how reliably countries at risk can be flagged, and when dengue will strain services.
+
+**The problem.** The UN target (SDG 3.2) is no more than 25 deaths of children under five per 1,000 live births. The Philippines has stayed above it in every year from 2010 to 2019.
+
+**The data (four datasets, three organisations).**
+
+- World Health Organization: under-five mortality, life expectancy, DTP3 immunisation and doctors, 2010 to 2019.
+- World Bank: GDP per capita, health spending and sanitation, joined by country and year.
+- Philippine Department of Health dengue cases (compiled on Mendeley Data), averaged to months, 2017 to 2022.
+- The same WHO and World Bank indicators for 2020 to 2023, used to test whether results still hold.
+
+**Use the pages above:** *Explore* to look at the data, *Models* for what the models say, and *Forecast* for the 12-month dengue outlook.
+
+Explore
+=====================================
+
+Column {data-width=550}
+-------------------------------------
+
+### The Philippines against its ASEAN neighbours
+
+```{r}
+p1 <- analysis_full |>
+  filter(iso3 %in% asean) |>
+  mutate(is_ph = iso3 == "PHL") |>
+  ggplot(aes(year, u5mr, group = iso3, colour = is_ph,
+             text = paste0(country, ", ", year, ": ", round(u5mr, 1)))) +
+  geom_line(aes(linewidth = is_ph)) +
+  geom_hline(yintercept = 25, linetype = "dashed") +
+  scale_colour_manual(values = c("grey60", "red"), labels = c("Other ASEAN", "Philippines")) +
+  scale_linewidth_manual(values = c(0.6, 1.4), guide = "none") +
+  labs(x = "Year", y = "Deaths per 1,000 live births", colour = NULL)
+ggplotly(p1, tooltip = "text")
+```
+
+### Life expectancy and income
+
+```{r}
+p2 <- ggplot(analysis_data,
+             aes(log_gdp, life_exp, colour = who_region,
+                 text = paste0(country, ", ", year, ": ", life_exp, " years"))) +
+  geom_point(alpha = 0.5) +
+  labs(x = "Log GDP per capita (log of current US$)", y = "Life expectancy (years)", colour = "WHO region")
+ggplotly(p2, tooltip = "text")
+```
+
+Column {data-width=450}
+-------------------------------------
+
+### Search the data (2010 to 2019, complete cases)
+
+```{r}
+analysis_data |>
+  select(country, who_region, year, u5mr, life_exp, dtp3, doctors, gdp_pc,
+         health_exp, sanitation, income_group, high_mortality) |>
+  mutate(across(c(u5mr, life_exp, dtp3, doctors, gdp_pc, health_exp, sanitation), ~ round(.x, 1))) |>
+  datatable(filter = "top", options = list(pageLength = 10, scrollX = TRUE), rownames = FALSE)
+```
+
+Models
+=====================================
+
+Column {data-width=500}
+-------------------------------------
+
+### What drives life expectancy? (linear regression)
+
+```{r}
+cat(paste0("The final model explains about ", round(100 * res$lin_adjr2),
+           "% of the differences in life expectancy between countries, and its typical error on countries it had not seen is about ",
+           round(res$lin_rmse, 1), " years. Sanitation, income and immunisation are the main predictors. ",
+           "These are associations between countries, not proof of cause."))
+```
+
+```{r}
+dr$m_final_coef |>
+  rename(estimate = Estimate, p_value = `Pr(>|t|)`) |>
+  select(term, estimate, p_value) |>
+  mutate(across(where(is.numeric), ~ round(.x, 3))) |>
+  datatable(options = list(dom = "t", pageLength = 20), rownames = FALSE)
+```
+
+### Model comparison (linear regression, test set)
+
+```{r}
+dr$model_compare |>
+  mutate(across(where(is.numeric), ~ round(.x, 2))) |>
+  datatable(options = list(dom = "t"), rownames = FALSE)
+```
+
+Column {data-width=500}
+-------------------------------------
+
+### Flagging countries above the target (logistic regression)
+
+```{r}
+kable(dr$cm_table, caption = "Confusion matrix on unseen countries (rows: predicted, columns: actual)")
+```
+
+```{r}
+dr$thr_tab |>
+  mutate(across(everything(), ~ round(.x, 3))) |>
+  datatable(options = list(dom = "t"), rownames = FALSE,
+            caption = "A lower threshold finds more at-risk countries (sensitivity) but gives more false alarms")
+```
+
+### ROC curve
+
+```{r}
+p3 <- ggplot(dr$roc_df, aes(1 - specificity, sensitivity)) +
+  geom_line(colour = "steelblue", linewidth = 1) +
+  geom_abline(linetype = "dashed") +
+  labs(x = "False positive rate (1 - specificity)", y = "True positive rate (sensitivity)")
+ggplotly(p3)
+```
+
+Forecast
+=====================================
+
+Column {data-width=600}
+-------------------------------------
+
+### Philippine dengue: 12-month forecast (average weekly cases)
+
+```{r}
+f <- dr$fc_plot_df
+actual <- dengue_monthly |> transmute(month, value = avg_weekly_cases)
+p4 <- ggplot() +
+  geom_ribbon(data = f, aes(month, ymin = lo95, ymax = hi95), fill = "steelblue", alpha = 0.15) +
+  geom_ribbon(data = f, aes(month, ymin = lo80, ymax = hi80), fill = "steelblue", alpha = 0.25) +
+  geom_line(data = actual, aes(month, value)) +
+  geom_line(data = f, aes(month, forecast), colour = "red", linewidth = 1) +
+  labs(x = NULL, y = "Average weekly cases",
+       caption = paste("Model:", dr$best_name, "| shaded bands: 80% and 95% prediction intervals"))
+ggplotly(p4)
+```
+
+Column {data-width=400}
+-------------------------------------
+
+### Forecast table
+
+```{r}
+f |>
+  mutate(month = format(month, "%b %Y"), across(where(is.numeric), ~ round(.x, 0))) |>
+  datatable(options = list(dom = "t", pageLength = 12), rownames = FALSE)
+```
+
+### What this means for planning
+
+```{r}
+cat(paste0("Cases rise every year from about July to September, and the forecast model (", res$best_name,
+           ") points to a peak of about ", round(res$fc_peak), " average weekly cases around ", res$fc_peak_month,
+           ". The bands are wide because the series is short and includes one large epidemic (2019) and a sharp resurgence (2022). ",
+           "Plan capacity for the upper end of the range, not the central line, and update the forecast as new data arrive."))
+```
