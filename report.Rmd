@@ -30,7 +30,43 @@ set.seed(2027)
 
 # Executive Summary
 
+```{r exec-load, include=FALSE}
+res_file <- here("data", "processed", "key_results.rds")
+res <- if (file.exists(res_file)) readRDS(res_file) else list()
+g  <- function(x, digits = 2) if (is.null(res[[x]])) "(knit again)" else round(res[[x]], digits)
+gp <- function(x) if (is.null(res[[x]])) "(knit again)" else round(100 * res[[x]])
+gs <- function(x) if (is.null(res[[x]])) "(knit again)" else res[[x]]
+```
+
+**The problem.** The UN child survival target (SDG 3.2) is no more than 25 deaths of children under five per 1,000 live births. About 31% of the country-year records in our data are above that target, and the Philippines (28.0 in 2019) stayed above it in every year from 2010 to 2019. This report asks what separates countries that meet the target from those that do not, whether those patterns held after 2020, and what the Philippines' dengue burden may look like in the coming year, so that a child health planner can decide where to focus.
+
+**The data.** We combined four datasets from three organisations: (1) World Health Organization indicators on under-five mortality, life expectancy, DTP3 immunisation and doctors, 2010 to 2019; (2) World Bank indicators on income, health spending and sanitation, joined to the WHO data by country and year; (3) weekly Philippine dengue cases from the Department of Health (compiled on Mendeley Data), averaged to 69 months from January 2017 to September 2022; and (4) the same WHO and World Bank indicators for 2020 to 2023, to test whether the results still hold. The final analysis set has 1,244 complete country-year records from 179 countries.
+
+**Main findings.**
+
+- **Child mortality is concentrated.** The average is 25.0 deaths per 1,000 but the typical (median) country has 13.9, and 86.6% of African country-years are above the target against 7.1% in Europe.
+- **Immunisation and sanitation stand out.** Countries above the target had DTP3 coverage about 11 percentage points lower (82.0% against 92.7%), and sanitation coverage had the strongest link with mortality (rank correlation -0.82).
+- **Life expectancy can be predicted well.** Our regression explains about `r gp("lin_adjr2")`% of the differences between countries and predicts life expectancy to within about `r g("lin_rmse", 1)` years on countries it had not seen.
+- **High-mortality countries can be flagged.** On unseen countries the screening model was correct `r gp("acc")`% of the time and found `r gp("sens")`% of the countries above the target (area under the curve `r g("auc")`).
+- **Region matters even after income.** Africa trails Europe by 12.5 years of life expectancy, and still by 4.9 years after accounting for GDP per capita.
+- **Dengue is seasonal and unpredictable.** Cases peak between July and September, with a large epidemic in 2019 and a sharp resurgence in 2022. The best forecasting model (`r gs("best_name")`) points to a peak of about `r g("fc_peak", 0)` average weekly cases around `r gs("fc_peak_month")`, with a wide uncertainty range.
+
+**Recommendations.** Track the full distribution of child mortality, not only the average; pair immunisation drives with sanitation investment; use the screening model to flag countries at risk, favouring sensitivity; benchmark the Philippines against ASEAN neighbours that cut mortality faster; and prepare dengue capacity for July to September using the forecast range, not a single number.
+
 # Introduction
+
+
+Child survival is one of the clearest measures of how well a health system and the conditions around it are working. Sustainable Development Goal 3.2 asks countries to reduce under-five mortality to at most 25 deaths per 1,000 live births, and many countries, including the Philippines, are still above that line. A child health planner at a national health agency, such as the Department of Health, needs to know which factors are most closely linked to child survival, how reliable simple models of those links are, and how seasonal diseases such as dengue add to the pressure on services.
+
+This report is written for that decision-maker. It answers five research questions:
+
+1. Which health-system and living-condition factors best separate countries that meet the SDG 3.2 target from those that do not?
+2. How much of the life expectancy gap between regions can be explained by immunisation coverage, doctor supply and health spending?
+3. Once national income is taken into account, do world regions still differ in life expectancy?
+4. Do the patterns from 2010 to 2019 still hold in 2020 to 2023, after the pandemic?
+5. When do dengue cases peak in the Philippines, and how large could the next 12 months of cases be?
+
+The report follows the project parts in order: data and cleaning (Parts A and B), hypothesis tests (C), linear regression and diagnostics (D and E), logistic regression (F), ANCOVA (G), time-series forecasting (H), and recommendations and limitations (I).
 
 # Data
 
@@ -233,20 +269,433 @@ cor.test(~ sanitation + u5mr, data = d2019, method = "pearson")
 
 # Part D. Linear Regression
 
+
+We predict life expectancy at birth (years). Under-five mortality is deliberately not used as a predictor, because it is almost the same information as the outcome. The data are split 70/30 by country (not by row), so the same country never appears in both the training and the test set.
+
+```{r d-split}
+analysis_data   <- droplevels(analysis_data)
+validation_data <- droplevels(validation_data)
+
+set.seed(2027)
+countries <- unique(analysis_data$iso3)
+train_ids <- sample(countries, size = round(0.7 * length(countries)))
+train <- analysis_data |> filter(iso3 %in% train_ids)
+test  <- analysis_data |> filter(!iso3 %in% train_ids)
+
+tibble(set = c("Training", "Test"),
+       countries = c(n_distinct(train$iso3), n_distinct(test$iso3)),
+       rows = c(nrow(train), nrow(test))) |>
+  kable(caption = "70/30 split by country")
+```
+
+```{r d-models}
+rmse <- function(obs, pred) sqrt(mean((obs - pred)^2))
+mae  <- function(obs, pred) mean(abs(obs - pred))
+
+models <- list(
+  "Simple: log GDP" =
+    lm(life_exp ~ log_gdp, data = train),
+  "Full: log GDP, DTP3, doctors, health spending, sanitation, region" =
+    lm(life_exp ~ log_gdp + dtp3 + doctors + health_exp + sanitation + who_region, data = train),
+  "Smaller: log GDP, DTP3, sanitation, region" =
+    lm(life_exp ~ log_gdp + dtp3 + sanitation + who_region, data = train)
+)
+
+model_compare <- tibble(
+  model     = names(models),
+  adj_r2    = unname(sapply(models, \(m) summary(m)$adj.r.squared)),
+  aic       = unname(sapply(models, AIC)),
+  test_rmse = unname(sapply(models, \(m) rmse(test$life_exp, predict(m, newdata = test)))),
+  test_mae  = unname(sapply(models, \(m) mae(test$life_exp, predict(m, newdata = test))))
+)
+kable(model_compare, digits = 3, caption = "Candidate linear models (fitted on the training set)")
+
+best_idx   <- which.min(model_compare$aic)
+m_final    <- models[[best_idx]]
+final_name <- model_compare$model[best_idx]
+rmse_test  <- model_compare$test_rmse[best_idx]
+mae_test   <- model_compare$test_mae[best_idx]
+adj_r2_final <- model_compare$adj_r2[best_idx]
+```
+
+```{r d-final}
+cf  <- summary(m_final)$coefficients
+sig <- rownames(cf)[cf[, 4] < 0.05 & rownames(cf) != "(Intercept)"]
+kable(cf, digits = 3, caption = "Coefficients of the final model (reference region: Africa)")
+bs <- coef(models[[1]])
+```
+
+**Equations.** The simple model and the multiple model are
+
+$$\text{LifeExp}_i = \beta_0 + \beta_1\,\text{LogGDP}_i + \varepsilon_i$$
+
+$$\text{LifeExp}_i = \beta_0 + \beta_1\,\text{LogGDP}_i + \beta_2\,\text{DTP3}_i + \beta_3\,\text{Doctors}_i + \beta_4\,\text{HealthExp}_i + \beta_5\,\text{Sanitation}_i + \sum_{k}\gamma_k\,\text{Region}_{ik} + \varepsilon_i$$
+
+and the fitted simple model is
+
+$$\widehat{\text{LifeExp}} = `r round(bs[1], 2)` + `r round(bs[2], 2)` \times \text{LogGDP}.$$
+
+**Simple regression.** We chose log GDP per capita (from the World Bank data) as the single predictor because it has a correlation of 0.85 with life expectancy in our exploratory analysis. It explains `r round(100 * summary(models[[1]])$r.squared)`% of the variation in the training data (R-squared = `r round(summary(models[[1]])$r.squared, 3)`). Each one-unit increase in log GDP per capita, which is roughly a 2.7-fold increase in GDP per capita, is associated with `r round(bs[2], 2)` more years of life expectancy.
+
+**Multiple regression.** Of the three candidates, `r final_name` has the lowest AIC (`r round(model_compare$aic[best_idx], 1)`), so it is the final model. Its adjusted R-squared is `r round(adj_r2_final, 3)`, so the predictors together explain about `r round(100 * adj_r2_final)`% of the variation. On the 30% of countries held out, its typical error is `r round(rmse_test, 2)` years (RMSE) and `r round(mae_test, 2)` years on average (MAE). The predictors that are statistically significant at the 5% level are: `r paste(sig, collapse = ", ")`.
+
+Holding the other variables constant, each extra percentage point of the population with basic sanitation is associated with `r round(coef(m_final)["sanitation"], 3)` more years of life expectancy, each extra percentage point of DTP3 coverage with `r round(coef(m_final)["dtp3"], 3)` years, and each one-unit rise in log GDP per capita with `r round(coef(m_final)["log_gdp"], 2)` years. Compared with the reference region (Africa), the region coefficients show how many years higher life expectancy is in each other region at the same income, sanitation and immunisation levels. These are associations between countries, not proof that changing one factor would cause the change.
+
+**Validation on 2020 to 2023 (D4).** We apply the final model, without refitting, to the later period.
+
+```{r d-val}
+val_pred  <- predict(m_final, newdata = validation_data)
+rmse_val  <- rmse(validation_data$life_exp, val_pred)
+mae_val   <- mae(validation_data$life_exp, val_pred)
+bias_val  <- mean(val_pred - validation_data$life_exp)
+tibble(dataset = c("Test set (2010-2019)", "Validation (2020-2023)"),
+       rows = c(nrow(test), nrow(validation_data)),
+       rmse = c(rmse_test, rmse_val), mae = c(mae_test, mae_val)) |>
+  kable(digits = 2, caption = "Linear model accuracy on the test set and on D4")
+```
+
+On the `r nrow(validation_data)` country-years of 2020 to 2023 the RMSE is `r round(rmse_val, 2)` years, which is `r abs(round(100 * (rmse_val / rmse_test - 1)))`% `r ifelse(rmse_val > rmse_test, "higher", "lower")` than on the test set. On average the model `r ifelse(bias_val > 0, "over-predicted", "under-predicted")` life expectancy by `r abs(round(bias_val, 2))` years. `r if (bias_val > 0) "This is consistent with life expectancy falling during the COVID-19 pandemic, which a model trained on 2010 to 2019 could not anticipate." else ""` The relationships between the predictors and life expectancy therefore carry over to the later period with `r ifelse(rmse_val > 1.5 * rmse_test, "clearly reduced", "broadly similar")` accuracy.
+
 # Part E. Model Diagnostics and Ethics
+
+
+```{r e-diag, fig.height=7}
+par(mfrow = c(2, 2))
+plot(m_final)
+par(mfrow = c(1, 1))
+```
+
+```{r e-tests}
+bp_test   <- bptest(m_final)
+shap_test <- shapiro.test(residuals(m_final))
+vif_df    <- as.data.frame(car::vif(m_final))
+max_gvif  <- max(vif_df[[3]])
+max_gvif_name <- rownames(vif_df)[which.max(vif_df[[3]])]
+cd        <- cooks.distance(m_final)
+n_cd      <- sum(cd > 4 / nrow(train))
+robust    <- coeftest(m_final, vcov. = car::hccm(m_final))
+
+cf_ols <- summary(m_final)$coefficients
+robust_tab <- cbind(Estimate = cf_ols[, 1], `OLS p` = cf_ols[, 4],
+                    `Robust SE` = robust[, 2], `Robust p` = robust[, 4])
+sig_change <- rownames(robust_tab)[(robust_tab[, "OLS p"] < .05) != (robust_tab[, "Robust p"] < .05)]
+
+kable(vif_df, digits = 2, caption = "Generalised VIF; the last column should be below 2.24 (equivalent to a VIF of 5)")
+kable(robust_tab, digits = 4, caption = "OLS and heteroscedasticity-robust results")
+```
+
+**What the checks show.**
+
+- **Linearity and equal variance.** The residuals-versus-fitted plot (top left) and the scale-location plot (bottom left) show how the errors behave across predicted values. The Breusch-Pagan test gives p = `r format.pval(bp_test$p.value, digits = 2)`. `r if (bp_test$p.value < .05) "This is evidence of non-constant variance (heteroscedasticity): the errors are not equally spread for all countries. The predictions remain usable, but ordinary standard errors can be too small, so we also report heteroscedasticity-robust standard errors." else "There is no evidence of non-constant variance."`
+- **Normality of the errors.** The Q-Q plot (top right) compares the residuals with a normal distribution, and the Shapiro-Wilk test gives p = `r format.pval(shap_test$p.value, digits = 2)`. `r if (shap_test$p.value < .05) "The test rejects exact normality, which is common with more than 800 observations; the coefficients are still unbiased and the large sample makes the results fairly robust, but we treat the p-values and intervals with some caution." else "The residuals are consistent with normality."`
+- **Multicollinearity.** The largest adjusted GVIF is `r round(max_gvif, 2)` (`r max_gvif_name`). `r if (max_gvif < 2.236) "All predictors are below the 2.24 threshold, so correlated predictors are not distorting the coefficients." else "This is above the 2.24 threshold, because sanitation, income and doctors are correlated with each other; individual coefficients for these variables should be read with care, although the model's predictions are not affected."`
+- **Influential points.** `r n_cd` of the `r nrow(train)` training rows exceed the 4/n rule of thumb for Cook's distance, but the largest value is `r round(max(cd), 3)`. `r if (max(cd) < 0.5) "No single country-year dominates the fit, so we kept all observations." else "Some observations have a large influence and should be examined."`
+- **Refit with robust errors.** `r if (length(sig_change) == 0) "Using robust standard errors did not change which coefficients are significant at the 5% level, so the conclusions in Part D stand." else paste0("Using robust standard errors changed the significance of: ", paste(sig_change, collapse = ", "), ". These coefficients should be interpreted cautiously.")`
+- **Independence.** Each country appears for several years, and the years of one country are related. This means the effective sample size is smaller than the number of rows and the standard errors are somewhat too small. We reduced the problem by splitting by country and by using one year (2019) for the hypothesis tests and ANCOVA, but a mixed-effects model would be the proper fix and is listed as future work.
+
+**Ethics and bias.**
+
+The data come from modelled estimates, not direct counts: under-five mortality and life expectancy are WHO and UN estimates built from surveys and registration systems of very different quality, so the values for countries with weak data systems carry more uncertainty than the single numbers suggest. The complete-case analysis keeps only countries and years with every variable, and coverage is very uneven: 91% of European country-years are complete against 49% in Africa and 43% in the Americas, mostly because doctor density is missing. The models therefore lean toward the countries with the best data and may describe poorly the places where child mortality is highest. The World Bank income group is a single current classification applied to every year, so it can misdescribe countries whose income changed. Finally, all results are country-level associations; they must not be read as describing individual children or families (the ecological fallacy), and ranking countries by a model can stigmatise them. We therefore present the results as a planning aid that points to where to look, not as a judgement on any country, and we state the limits of the data wherever results are reported.
 
 # Part F. Logistic Regression
 
+
+The outcome is whether a country-year is above the SDG 3.2 target (under-five mortality above 25 per 1,000). The predictors are DTP3 coverage, doctors per 10,000, health spending (% of GDP), sanitation coverage and log GDP per capita. Life expectancy is left out so that one outcome does not predict the other, and WHO region is left out so the model focuses on factors a health agency can influence. The model is fitted on the same training countries as Part D.
+
+```{r f-model}
+m_logit <- glm(high_mortality ~ dtp3 + doctors + health_exp + sanitation + log_gdp,
+               data = train, family = binomial)
+or  <- exp(coef(m_logit))
+ci  <- exp(confint(m_logit))
+or_tab <- cbind(`Odds ratio` = or, ci, `p-value` = summary(m_logit)$coefficients[, 4])
+kable(or_tab, digits = 3, caption = "Odds ratios with 95% confidence intervals (training set)")
+```
+
+The model is
+
+$$\log\frac{P(\text{High mortality}=1)}{1-P(\text{High mortality}=1)} = \beta_0 + \beta_1\,\text{DTP3} + \beta_2\,\text{Doctors} + \beta_3\,\text{HealthExp} + \beta_4\,\text{Sanitation} + \beta_5\,\text{LogGDP}.$$
+
+**Interpretation.** An odds ratio below 1 means that higher values of the predictor go with lower odds of being above the target. For each extra percentage point of the population with basic sanitation, the odds of being above the target are multiplied by `r round(or["sanitation"], 3)` (95% CI `r round(ci["sanitation", 1], 3)` to `r round(ci["sanitation", 2], 3)`), a change of `r round((1 - or["sanitation"]) * 100, 1)`% lower odds, holding the other variables constant. For each one-unit rise in log GDP per capita, the odds are multiplied by `r round(or["log_gdp"], 3)` (95% CI `r round(ci["log_gdp", 1], 3)` to `r round(ci["log_gdp", 2], 3)`). Health spending has an odds ratio of `r round(or["health_exp"], 3)` and DTP3 coverage `r round(or["dtp3"], 3)`; check their confidence intervals in the table to see whether they are distinguishable from 1.
+
+**Performance on the test set.**
+
+```{r f-pred}
+p_test <- predict(m_logit, newdata = test, type = "response")
+
+eval_thr <- function(p, y, t) {
+  pred <- factor(ifelse(p > t, "Yes", "No"), levels = c("No", "Yes"))
+  cmx  <- confusionMatrix(pred, y, positive = "Yes")
+  c(threshold   = t,
+    accuracy    = unname(cmx$overall["Accuracy"]),
+    sensitivity = unname(cmx$byClass["Sensitivity"]),
+    specificity = unname(cmx$byClass["Specificity"]),
+    precision   = unname(cmx$byClass["Pos Pred Value"]))
+}
+
+pred05 <- factor(ifelse(p_test > 0.5, "Yes", "No"), levels = c("No", "Yes"))
+cm     <- confusionMatrix(pred05, test$high_mortality, positive = "Yes")
+kable(as.data.frame.matrix(cm$table),
+      caption = "Confusion matrix on the test set (rows: predicted, columns: actual)")
+
+thr_tab <- as.data.frame(t(sapply(c(0.5, 0.35, 0.25), \(t) eval_thr(p_test, test$high_mortality, t))))
+kable(thr_tab, digits = 3, caption = "Test-set performance at different probability thresholds")
+
+acc_test  <- thr_tab$accuracy[1];  sens_test <- thr_tab$sensitivity[1]
+spec_test <- thr_tab$specificity[1]; prec_test <- thr_tab$precision[1]
+```
+
+```{r f-roc, fig.height=4.5}
+roc_obj  <- roc(test$high_mortality, p_test, levels = c("No", "Yes"), direction = "<")
+auc_test <- as.numeric(auc(roc_obj))
+plot(roc_obj, main = paste("ROC curve, test set (AUC =", round(auc_test, 3), ")"))
+```
+
+At the usual 0.5 cut-off the model has accuracy `r round(acc_test, 3)`, sensitivity `r round(sens_test, 3)` (the share of countries truly above the target that it finds), specificity `r round(spec_test, 3)` (the share of countries truly below the target that it clears) and precision `r round(prec_test, 3)` (the share of its warnings that are correct). The area under the ROC curve is `r round(auc_test, 3)`, where 1 is perfect and 0.5 is a coin flip.
+
+**Which error costs more.** A false negative means that a country above the target is classified as fine, so support could be withheld from children who need it; a false positive means that a country gets extra attention it did not strictly need. For a planner, the false negative is the more costly mistake, so sensitivity matters most. Lowering the threshold to 0.35 changes sensitivity from `r round(thr_tab$sensitivity[1], 3)` to `r round(thr_tab$sensitivity[2], 3)` and specificity from `r round(thr_tab$specificity[1], 3)` to `r round(thr_tab$specificity[2], 3)`, and a threshold of 0.25 gives sensitivity `r round(thr_tab$sensitivity[3], 3)`. We recommend a threshold below 0.5 when the model is used to screen for countries needing attention. The test set contains only `r n_distinct(test$iso3)` countries, so these figures can change noticeably with a different split.
+
+**Validation on 2020 to 2023 (D4).**
+
+```{r f-val}
+p_val   <- predict(m_logit, newdata = validation_data, type = "response")
+thr_val <- eval_thr(p_val, validation_data$high_mortality, 0.5)
+roc_val <- roc(validation_data$high_mortality, p_val, levels = c("No", "Yes"), direction = "<")
+auc_val <- as.numeric(auc(roc_val))
+tibble(dataset = c("Test set (2010-2019)", "Validation (2020-2023)"),
+       accuracy = c(acc_test, thr_val["accuracy"]),
+       sensitivity = c(sens_test, thr_val["sensitivity"]),
+       specificity = c(spec_test, thr_val["specificity"]),
+       auc = c(auc_test, auc_val)) |>
+  kable(digits = 3, caption = "Logistic model at a 0.5 threshold: test set and D4")
+```
+
+On the 2020 to 2023 data the model reaches accuracy `r round(thr_val["accuracy"], 3)`, sensitivity `r round(thr_val["sensitivity"], 3)` and AUC `r round(auc_val, 3)`, compared with `r round(auc_test, 3)` for AUC on the test set. `r if (auc_val > 0.9) "The model therefore still separates high-mortality countries from the others well in the later period." else "The model separates the groups less well in the later period."`
+
 # Part G. ANCOVA
+
+
+We compare life expectancy across WHO regions while controlling for log GDP per capita, using 2019 only so that each country appears once. WHO region is used as the grouping factor because the World Bank income group is itself defined by national income; after controlling for GDP per capita, income group carries almost no extra information (checked below).
+
+```{r g-slope}
+d2019 <- analysis_data |> filter(year == 2019) |> droplevels()
+
+# 1. Homogeneity of slopes: the interaction should NOT be significant
+m_int     <- lm(life_exp ~ log_gdp * who_region, data = d2019)
+aov_slope <- Anova(m_int, type = 2)
+p_int     <- aov_slope["log_gdp:who_region", "Pr(>F)"]
+kable(as.data.frame(aov_slope), digits = 4, caption = "Slope homogeneity check (interaction row)")
+```
+
+```{r g-ancova}
+# 2. ANCOVA
+m_anc <- lm(life_exp ~ log_gdp + who_region, data = d2019)
+an    <- Anova(m_anc, type = 2)
+kable(as.data.frame(an), digits = 4, caption = "ANCOVA: life expectancy by region, adjusted for log GDP")
+
+shap_g  <- shapiro.test(residuals(m_anc))
+lev_g   <- leveneTest(life_exp ~ who_region, data = d2019)
+
+# 3. Adjusted vs raw means
+emm  <- emmeans(m_anc, ~ who_region)
+adj  <- as.data.frame(emm) |> select(who_region, adj_mean = emmean)
+raw  <- d2019 |> group_by(who_region) |> summarise(n = n(), raw_mean = mean(life_exp), .groups = "drop")
+comp <- raw |> left_join(adj, by = "who_region") |> mutate(shift = adj_mean - raw_mean)
+kable(comp, digits = 1, caption = "Raw and covariate-adjusted mean life expectancy (adjusted to the mean log GDP)")
+
+pw    <- as.data.frame(pairs(emm, adjust = "tukey"))
+n_sig <- sum(pw$p.value < 0.05)
+getv  <- function(r, col) comp[[col]][comp$who_region == r]
+mean_loggdp <- mean(d2019$log_gdp)
+```
+
+```{r g-plot, fig.height=4}
+comp |>
+  pivot_longer(c(raw_mean, adj_mean), names_to = "type", values_to = "life_exp") |>
+  mutate(type = if_else(type == "raw_mean", "Raw mean", "Adjusted for GDP")) |>
+  ggplot(aes(reorder(who_region, life_exp), life_exp, colour = type)) +
+  geom_point(size = 3) + coord_flip() +
+  labs(title = "Life expectancy by region, 2019: raw and GDP-adjusted",
+       x = NULL, y = "Years", colour = NULL, caption = src)
+```
+
+```{r g-income}
+# Check: does income group matter once GDP is controlled?
+an_inc <- Anova(lm(life_exp ~ log_gdp + income_group, data = d2019), type = 2)
+p_inc  <- an_inc["income_group", "Pr(>F)"]
+```
+
+The model is
+
+$$\text{LifeExp}_{ij} = \mu + \alpha_j + \beta\,(\text{LogGDP}_{ij} - \overline{\text{LogGDP}}) + \varepsilon_{ij},$$
+
+where $\alpha_j$ is the effect of region $j$ and $\beta$ is the common slope of log GDP.
+
+**Assumptions.** The slope-homogeneity test gives p = `r round(p_int, 3)` for the interaction between log GDP and region. `r if (p_int > .05) "It is not significant, so the relationship between income and life expectancy is similar in every region and the standard ANCOVA is appropriate." else "It is significant, so the slopes differ between regions and the adjusted means must be read with caution."` The residuals give a Shapiro-Wilk p of `r round(shap_g$p.value, 3)` and Levene's test for equal variances p = `r round(lev_g[1, "Pr(>F)"], 3)`; the group sizes (Europe 46, Africa 27, Western Pacific 17, Americas 16, Eastern Mediterranean 15, South-East Asia 9) are unbalanced, so South-East Asia in particular is estimated with less precision.
+
+**Result.** After adjusting for log GDP per capita, region still has a significant effect on life expectancy, F(`r an["who_region", "Df"]`, `r an["Residuals", "Df"]`) = `r round(an["who_region", "F value"], 2)`, p `r ifelse(an["who_region", "Pr(>F)"] < .001, "< .001", paste("=", round(an["who_region", "Pr(>F)"], 3)))`. The common slope for log GDP is `r round(coef(m_anc)["log_gdp"], 2)` years per unit. `r n_sig` of the 15 pairs of regions differ significantly after Tukey adjustment.
+
+**Adjusted versus raw means.** Adjustment changes the picture. Africa's raw mean life expectancy is `r round(getv("Africa", "raw_mean"), 1)` years against `r round(getv("Europe", "raw_mean"), 1)` in Europe, a gap of `r round(getv("Europe", "raw_mean") - getv("Africa", "raw_mean"), 1)` years. Once countries are compared at the same GDP per capita (log GDP = `r round(mean_loggdp, 2)`), Africa's adjusted mean is `r round(getv("Africa", "adj_mean"), 1)` years and Europe's is `r round(getv("Europe", "adj_mean"), 1)`, a gap of only `r round(getv("Europe", "adj_mean") - getv("Africa", "adj_mean"), 1)` years. Much of the raw difference is therefore explained by income, but a gap remains, which suggests that other factors such as health services, disease burden and living conditions also matter. South-East Asia moves from `r round(getv("South-East Asia", "raw_mean"), 1)` to `r round(getv("South-East Asia", "adj_mean"), 1)` years, which means its life expectancy is higher than its income level would predict.
+
+**Why not income group?** When income group is used instead of region, it is not significant once log GDP is controlled (p = `r round(p_inc, 3)`), because income group is defined by national income and so duplicates the covariate.
 
 # Part H. Time-Series Forecasting
 
+
+We forecast the average weekly number of reported dengue cases in the Philippines for each month, from January 2017 to September 2022 (69 months). The weekly figures are an imputed series from DOH data, and the monthly dates are approximate because they were rebuilt from the week number.
+
+```{r h-ts}
+y <- ts(dengue_monthly$avg_weekly_cases, start = c(2017, 1), frequency = 12)
+plot(y, main = "Philippine dengue: average weekly cases by month",
+     ylab = "Average weekly cases", xlab = "Year")
+
+dec <- stl(y, s.window = "periodic")
+plot(dec, main = "STL decomposition")
+
+seas_mean <- tapply(y, cycle(y), mean)
+peak_cal_month <- month.name[which.max(seas_mean)]
+low_cal_month  <- month.name[which.min(seas_mean)]
+
+dengue_monthly |>
+  mutate(year = year(month)) |>
+  group_by(year) |>
+  summarise(months = n(), mean_weekly_cases = mean(avg_weekly_cases)) |>
+  kable(digits = 0, caption = "Average weekly cases by year (2022 covers January to September only)")
+```
+
+**Decomposition.** The series has a clear yearly cycle: on average the peak month is `r peak_cal_month` (about `r round(max(seas_mean))` average weekly cases) and the lowest is `r low_cal_month` (about `r round(min(seas_mean))`), so cases rise in the rainy season from July to September. The trend rises from 2017 to a very large epidemic in 2019 (a yearly average of 8,372 weekly cases, peaking at about 20,700 in August 2019), falls through 2020 and 2021 (1,543 in 2021, the lowest year, probably affected by COVID-19 disruption to care-seeking and reporting), and rises again in 2022. The remainder shows irregular spikes in 2020 that look like reporting artefacts, as mentioned in the cleaning log.
+
+**Model comparison on the last 12 months.** The series is split at September 2021: models are fitted on the first 57 months and judged on the last 12 (October 2021 to September 2022). We compare a seasonal naive forecast (repeat last year), exponential smoothing (ETS) and ARIMA.
+
+```{r h-holdout}
+train_ts <- window(y, end = c(2021, 9))
+test_ts  <- window(y, start = c(2021, 10))
+h <- length(test_ts)
+
+fit_snaive <- snaive(train_ts, h = h)
+fit_ets    <- ets(train_ts)
+fit_arima  <- auto.arima(train_ts)
+fc_ets     <- forecast(fit_ets, h = h)
+fc_arima   <- forecast(fit_arima, h = h)
+
+get_acc <- function(fc) accuracy(fc, test_ts)["Test set", c("RMSE", "MAE", "MAPE")]
+acc_tab <- rbind("Seasonal naive" = get_acc(fit_snaive),
+                 "ETS"            = get_acc(fc_ets),
+                 "ARIMA"          = get_acc(fc_arima))
+kable(acc_tab, digits = 1, caption = "Forecast accuracy on the 12 held-out months")
+
+best_name <- rownames(acc_tab)[which.min(acc_tab[, "RMSE"])]
+best_rmse <- min(acc_tab[, "RMSE"])
+best_mape <- acc_tab[best_name, "MAPE"]
+best_fit  <- list("Seasonal naive" = fit_snaive, "ETS" = fit_ets, "ARIMA" = fit_arima)[[best_name]]
+```
+
+```{r h-plot}
+plot(y, main = "Hold-out forecasts against actual cases", ylab = "Average weekly cases", xlab = "Year")
+lines(fit_snaive$mean, col = "blue", lwd = 2)
+lines(fc_ets$mean,     col = "red",  lwd = 2)
+lines(fc_arima$mean,   col = "darkgreen", lwd = 2)
+legend("topleft", legend = c("Actual", "Seasonal naive", "ETS", "ARIMA"),
+       col = c("black", "blue", "red", "darkgreen"), lty = 1, lwd = 2, bty = "n")
+```
+
+The models fitted are `r fc_ets$method` for ETS and `r fc_arima$method` for ARIMA. The lowest RMSE belongs to the **`r best_name`** model (RMSE `r round(best_rmse)` cases per week, MAPE `r round(best_mape)`%). The held-out months average `r round(mean(test_ts))` cases per week, so even the best error is about `r round(100 * best_rmse / mean(test_ts))`% of the typical level. All models struggle because the test window contains the 2022 resurgence, which no earlier year predicted: the June, July and August averages in 2022 were 7,123, 8,975 and 10,452 cases per week against 1,270, 2,204 and 1,937 a year earlier, and models trained through September 2021 had mostly seen a depressed 2021.
+
+**Residual check.**
+
+```{r h-resid}
+checkresiduals(best_fit)
+lb <- Box.test(na.omit(residuals(best_fit)), lag = 12, type = "Ljung-Box")
+```
+
+The Ljung-Box test on the residuals of the chosen model gives p = `r round(lb$p.value, 3)`. `r if (lb$p.value > .05) "There is no evidence of leftover autocorrelation, so the model has captured the pattern in the training data." else "There is leftover autocorrelation, so some structure (such as the epidemic in 2019 and the 2022 resurgence) is not captured, and the forecast intervals should be read as optimistic."`
+
+**Final 12-month forecast.** The chosen model is refitted on all 69 months and forecasts the 12 months after the end of the data (October 2022 to September 2023).
+
+```{r h-final}
+final_fc <- switch(best_name,
+  "Seasonal naive" = snaive(y, h = 12),
+  "ETS"            = forecast(ets(y), h = 12),
+  "ARIMA"          = forecast(auto.arima(y), h = 12))
+
+plot(final_fc, main = paste("12-month forecast of average weekly dengue cases:", final_fc$method),
+     ylab = "Average weekly cases", xlab = "Year")
+
+fc_table <- as.data.frame(final_fc)
+fc_peak       <- max(final_fc$mean)
+fc_peak_month <- rownames(fc_table)[which.max(final_fc$mean)]
+fc_table <- cbind(Month = rownames(fc_table), round(fc_table, 0))
+kable(fc_table, row.names = FALSE, caption = "Forecast with 80% and 95% prediction intervals")
+```
+
+The forecast peaks at about `r round(fc_peak)` average weekly cases in `r fc_peak_month`, and the 95% interval is very wide (see the table), because the series is short, has had one epidemic and one pandemic-era trough, and carries reporting artefacts. For the planner, the message is to expect the high season from about July to September and to plan hospital and outreach capacity for the upper end of the interval, not the central line, and to update the forecast as new data arrive.
+
+```{r save-results, include=FALSE}
+key_results <- list(
+  lin_rmse = rmse_test, lin_adjr2 = adj_r2_final, val_rmse = rmse_val,
+  acc = acc_test, sens = sens_test, spec = spec_test, auc = auc_test, auc_val = auc_val,
+  best_name = best_name, best_rmse = best_rmse,
+  fc_peak = fc_peak, fc_peak_month = fc_peak_month)
+saveRDS(key_results, here("data", "processed", "key_results.rds"))
+```
+
+
 # Part I. Recommendations and Limitations
 
+
+**Summary of results.**
+
+| Research question | Method | Key result | What it means |
+| --- | --- | --- | --- |
+| 1. What separates countries that meet the target? | Welch t-test; logistic regression | DTP3 coverage 82.0% against 92.7% (p < .001); screening model AUC `r round(auc_test, 2)`, sensitivity `r round(sens_test, 2)` | Immunisation, sanitation and income flag countries at risk |
+| 2. What explains life expectancy gaps? | Multiple regression | Adjusted R-squared `r round(adj_r2_final, 2)`; test RMSE `r round(rmse_test, 1)` years | Sanitation, income and immunisation together predict life expectancy well |
+| 3. Do regions differ after income? | ANCOVA (2019) | Region effect F = `r round(an["who_region", "F value"], 1)`, p < .001; Africa-Europe gap 12.5 to 4.9 years | Income explains much, but not all, of the regional gap |
+| 4. Do patterns hold after 2020? | D4 validation | Linear RMSE `r round(rmse_val, 1)` years; AUC `r round(auc_val, 2)` | The relationships carry over with `r ifelse(rmse_val > 1.5 * rmse_test, "reduced", "similar")` accuracy |
+| 5. When does dengue peak and how large? | Seasonal naive, ETS, ARIMA | Best: `r best_name` (RMSE `r round(best_rmse)`); peak about `r round(fc_peak)` in `r fc_peak_month` | Plan for July to September, with a wide uncertainty range |
+
+**Recommendations.**
+
+1. **Report the full distribution of child mortality, not only the average** (Parts B and C). The mean (25.0) is much higher than the median (13.9) because a minority of countries have very high rates, so averages understate where the burden lies.
+2. **Pair immunisation drives with sanitation investment** (Parts C, D and F). Sanitation has the strongest association with child mortality (rank correlation -0.82) and with life expectancy, and countries above the target have much lower DTP3 coverage (82.0% against 92.7%), so both levers should be targeted together in the same countries.
+3. **Use the screening model to flag countries at risk, with a lower threshold than 0.5** (Part F). A false negative is the costlier error, and lowering the cut-off raises sensitivity at a modest cost in specificity. Treat the output as a prompt for review, not a verdict.
+4. **Benchmark the Philippines against ASEAN neighbours that improved faster** (Part B). The Philippines stayed between 27.8 and 29.5 per 1,000 from 2010 to 2019, while Cambodia fell from 43.5 to 22.8 and Indonesia from 32.6 to 21.8, so a review of what those countries changed is worthwhile (this report cannot say what caused their gains).
+5. **Prepare dengue capacity for July to September using the forecast range** (Part H). The 2019 epidemic and the 2022 resurgence show that peaks can be far above earlier years, so planning should use the upper prediction interval and be updated as new data arrive.
+
+**Limitations.**
+
+- **Modelled data.** Child mortality and life expectancy are modelled WHO and UN estimates, not direct counts, and their quality varies by country.
+- **Uneven missing data.** Complete cases cover 91% of European country-years but only 43 to 49% in the Americas and Africa, so the results lean toward better-documented countries.
+- **Association, not causation, and country-level only.** All findings describe relationships between countries and cannot be applied to individual children or used to claim that one change causes another.
+- **Repeated observations.** The same countries appear in several years, so standard errors are too small; Part E reports robust errors, and a mixed-effects model would handle this better.
+- **Model checks.** The residuals showed non-constant variance and departures from normality (Part E), and the logistic test set contains few countries, so its metrics change with the split.
+- **Small groups.** The Low income group has 12 countries and South-East Asia 9 in the 2019 tests, so those estimates are imprecise.
+- **Validation period.** The D4 data cover 2020 to 2023 with fewer complete countries (492 country-years) and the COVID-19 disruption, which limits comparability.
+- **Dengue series.** The weekly series was imputed, has reporting artefacts, and its monthly dates are approximate; with 69 months, one large epidemic and a pandemic dip, forecasts are very uncertain and no weather or other predictors were used.
+
+**Future work.** (1) Use a mixed-effects model with a random effect for country to handle repeated years. (2) Add health-system and poverty indicators and use multiple imputation for the missing doctor data. (3) Extend the dengue series with later DOH data and add rainfall and temperature as predictors.
+
 # References
+
+
+World Bank. (n.d.). *World Bank Open Data: GDP per capita (current US$), Current health expenditure (% of GDP), People using at least basic sanitation services (% of population), and Country and Lending Groups* [Data set]. https://data.worldbank.org
+
+World Health Organization. (n.d.). *Global Health Observatory data repository: Under-five mortality rate (SDG 3.2.1), Life expectancy at birth, DTP3 immunization coverage among 1-year-olds, and Medical doctors (per 10,000 population)* [Data set]. https://www.who.int/data/gho
+
+Philippine Department of Health. (n.d.). *Philippine dengue cases* [Data set; compiled and imputed series]. Mendeley Data. https://doi.org/10.17632/rbr7mjgpy5.3 (add the author names and year shown on the Mendeley page)
+
+R and package citations (generated from the installed versions):
+
+```{r refs-pkg, results='asis', echo=FALSE}
+pk <- c("tidyverse", "janitor", "here", "knitr", "rmarkdown", "car", "lmtest",
+        "effectsize", "emmeans", "caret", "pROC", "forecast", "flexdashboard", "plotly", "DT")
+cat(paste0("- ", paste(format(citation(), style = "text"), collapse = " "), "\n"), sep = "")
+for (p in pk) cat(paste0("- ", paste(format(citation(p), style = "text"), collapse = " "), "\n"), sep = "")
+```
 
 # Appendix
 
 ```{r session-info}
 sessionInfo()
 ```
+
+
+**AI use statement.** I used an AI assistant (Claude, by Anthropic) during this project to plan the project and choose datasets, to explain R errors and statistical concepts, to check my data and join results, and to draft code scaffolds and draft wording for the interpretations, which I then ran, checked against my own output and edited. All data come from the sources cited above, and no data were generated by AI.
