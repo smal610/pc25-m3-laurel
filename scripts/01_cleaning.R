@@ -18,7 +18,13 @@ wb_gdp <- read_csv(here("data", "raw", "wb_gdp.csv"), skip = 4) |> clean_names()
 glimpse(wb_gdp)
 
 wb_health_exp <- read_csv(here("data", "raw", "wb_health_exp.csv"), skip = 4) |> clean_names()
+glimpse(wb_health_exp)
+
 wb_sanitation <- read_csv(here("data", "raw", "wb_sanitation.csv"), skip = 4) |> clean_names()
+glimpse(wb_sanitation)
+
 wb_country_meta <- read_csv(here("data", "raw", "wb_country_meta.csv")) |> clean_names()
+glimpse(wb_country_meta)
+
 dengue <- read_csv(here("data", "raw", "dengue_imputed.csv")) |> clean_names()
 glimpse(dengue)
