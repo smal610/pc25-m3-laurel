@@ -198,6 +198,8 @@ cleaning_log <- cleaning_log |>
                "Extreme values are real (very high mortality, low coverage), not errors")
   ))
 
+saveRDS(analysis, here("data", "processed", "analysis_full.rds"))
+
 write_csv(model_data,      here("data", "processed", "analysis_data.csv"))
 write_csv(validation_data, here("data", "processed", "validation_data.csv"))
 write_csv(dengue_monthly,  here("data", "processed", "dengue_monthly.csv"))
